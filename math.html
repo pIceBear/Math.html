@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2-Digit Math Game</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; margin: 50px; background-color: #f4f7f6; }
+        #game-container { background: white; padding: 30px; border-radius: 15px; display: inline-block; box-shadow: 0 10px 25px rgba(0,0,0,0.1); min-width: 350px; }
+        #problem { font-size: 3em; margin: 20px; font-weight: bold; color: #2c3e50; }
+        button { padding: 12px 24px; margin: 8px; cursor: pointer; border: none; border-radius: 8px; background: #3498db; color: white; font-size: 1.1em; transition: 0.2s; }
+        button:hover { background: #2980b9; }
+        #choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 300px; margin: 0 auto; }
+        #hearts { font-size: 2em; margin-bottom: 10px; transition: transform 0.2s; }
+        #timer { font-size: 1.5em; color: #e74c3c; font-weight: bold; }
+        .hidden { display: none; }
+        .game-over-text { color: #c0392b; font-size: 2.5em; font-weight: bold; margin: 20px 0; }
+        input { padding: 10px; margin: 5px; border: 1px solid #ddd; border-radius: 5px; }
+    </style>
+</head>
+<body>
+
+    <div id="auth">
+        <h1>Login or Register</h1>
+        <form id="loginForm">
+            <input type="text" id="loginUsername" placeholder="Username" required><br>
+            <input type="password" id="loginPassword" placeholder="Password" required><br>
+            <button type="submit">Login</button>
+        </form>
+        <hr>
+        <form id="registerForm">
+            <input type="text" id="registerUsername" placeholder="Username" required><br>
+            <input type="password" id="registerPassword" placeholder="Password" required><br>
+            <button type="submit">Register</button>
+        </form>
+        <p id="authMessage"></p>
+    </div>
+
+    <div id="game" class="hidden">
+        <div id="game-container">
+            <h1 id="statusTitle">2-Digit Math Game</h1>
+            <p id="timer">Time Left: 15s</p>
+            <p id="score">Score: 0</p>
+            <p id="highScore">High Score: 0</p>
+            <div id="hearts">❤️❤️❤️</div>
+            
+            <div id="game-content">
+                <div id="problem"></div>
+                <div id="choices"></div>
+            </div>
+
+            <div id="gameOverArea" class="hidden">
+                <div class="game-over-text">GAME OVER</div>
+                <button id="tryAgain" onclick="resetGame()">Play Again</button>
+            </div>
+
+            <br>
+            <button onclick="viewHistory()">View History</button>
+            <button onclick="logout()" style="background:#95a5a6">Logout</button>
+            
+            <div id="history" class="hidden">
+                <h2>Game History</h2>
+                <ul id="historyList" style="text-align:left; max-height: 150px; overflow-y: auto;"></ul>
+                <button onclick="hideHistory()">Close</button>
+            </div>
+            <p id="feedback"></p>
+        </div>
+    </div>
+
+    <script>
+        let currentUser = null;
+        let currentAnswer = 0;
+        let lives = 3;
+        let score = 0;
+        let highScore = 0;
+        let timeLeft = 15;
+        let timerInterval = null;
+
+        function loadUsers() { return JSON.parse(localStorage.getItem('users')) || {}; }
+        function saveUsers(users) { localStorage.setItem('users', JSON.stringify(users)); }
+
+        // --- Auth Logic ---
+        document.getElementById('registerForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const username = document.getElementById('registerUsername').value;
+            const password = document.getElementById('registerPassword').value;
+            const users = loadUsers();
+            if (users[username]) {
+                document.getElementById('authMessage').textContent = 'Username already exists!';
+            } else {
+                users[username] = { password, highScore: 0, history: [] };
+                saveUsers(users);
+                document.getElementById('authMessage').textContent = 'Registered successfully! Please login.';
+            }
+        });
+
+        document.getElementById('loginForm').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const username = document.getElementById('loginUsername').value;
+            const password = document.getElementById('loginPassword').value;
+            const users = loadUsers();
+            if (users[username] && users[username].password === password) {
+                currentUser = username;
+                highScore = users[username].highScore;
+                document.getElementById('auth').classList.add('hidden');
+                document.getElementById('game').classList.remove('hidden');
+                resetGame();
+            } else {
+                document.getElementById('authMessage').textContent = 'Invalid username or password!';
+            }
+        });
+
+        function logout() {
+            clearInterval(timerInterval);
+            saveProgress();
+            currentUser = null;
+            document.getElementById('auth').classList.remove('hidden');
+            document.getElementById('game').classList.add('hidden');
+        }
+
+        // --- Game Logic ---
+        function startTimer() {
+            clearInterval(timerInterval);
+            timeLeft = 15;
+            document.getElementById('timer').textContent = `Time Left: ${timeLeft}s`;
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timer').textContent = `Time Left: ${timeLeft}s`;
+                if (timeLeft <= 0) triggerGameOver("TIME'S UP!");
+            }, 1000);
+        }
+
+        function generateProblem() {
+            const num1 = Math.floor(Math.random() * 90) + 10;
+            const num2 = Math.floor(Math.random() * 90) + 10;
+            const operations = ['+', '-', '*', '/', '√'];
+            const op = operations[Math.floor(Math.random() * operations.length)];
+
+            let problemText = '';
+            let answer;
+
+            if (op === '√') {
+                const perfectSquares = [16, 25, 36, 49, 64, 81];
+                const base = perfectSquares[Math.floor(Math.random() * perfectSquares.length)];
+                problemText = `√${base}`;
+                answer = Math.sqrt(base);
+            } else {
+                problemText = `${num1} ${op} ${num2}`;
+                switch (op) {
+                    case '+': answer = num1 + num2; break;
+                    case '-': answer = num1 - num2; break;
+                    case '*': answer = num1 * num2; break;
+                    case '/': 
+                        answer = Math.floor(num1 / num2); 
+                        problemText += ' (int div)'; 
+                        break;
+                }
+            }
+
+            currentAnswer = answer;
+            const choices = [answer];
+            while (choices.length < 4) {
+                let wrong = (op === '√') ? Math.floor(Math.random() * 10) + 1 : answer + Math.floor(Math.random() * 40) - 20;
+                if (!choices.includes(wrong) && wrong !== answer && wrong > 0) choices.push(wrong);
+            }
+            choices.sort(() => Math.random() - 0.5);
+
+            document.getElementById('problem').textContent = problemText;
+            const choicesDiv = document.getElementById('choices');
+            choicesDiv.innerHTML = '';
+            choices.forEach(choice => {
+                const btn = document.createElement('button');
+                btn.textContent = choice;
+                btn.onclick = () => checkAnswer(choice);
+                choicesDiv.appendChild(btn);
+            });
+            startTimer();
+        }
+
+        function checkAnswer(selected) {
+            if (selected === currentAnswer) {
+                score++;
+                if (score > highScore) highScore = score;
+                document.getElementById('score').textContent = `Score: ${score}`;
+                document.getElementById('feedback').textContent = "✅ Correct!";
+                generateProblem();
+            } else {
+                lives--;
+                updateHearts();
+                if (lives <= 0) {
+                    triggerGameOver("GAME OVER");
+                } else {
+                    document.getElementById('feedback').textContent = "❌ Wrong! Try again.";
+                }
+            }
+        }
+
+        function updateHearts() {
+            let heartsHtml = '';
+            for (let i = 0; i < lives; i++) heartsHtml += '❤️';
+            document.getElementById('hearts').textContent = heartsHtml || '💔';
+        }
+
+        function triggerGameOver(reason) {
+            clearInterval(timerInterval);
+            document.getElementById('game-content').classList.add('hidden');
+            document.getElementById('gameOverArea').classList.remove('hidden');
+            document.getElementById('feedback').textContent = `${reason}. The answer was ${currentAnswer}.`;
+            
+            // Save data
+            if (currentUser) {
+                const users = loadUsers();
+                users[currentUser].highScore = Math.max(users[currentUser].highScore, score);
+                users[currentUser].history.push({ score: score, date: new Date().toLocaleString() });
+                saveUsers(users);
+                highScore = users[currentUser].highScore;
+                document.getElementById('highScore').textContent = `High Score: ${highScore}`;
+            }
+        }
+
+        function resetGame() {
+            lives = 3;
+            score = 0;
+            document.getElementById('score').textContent = `Score: ${score}`;
+            document.getElementById('game-content').classList.remove('hidden');
+            document.getElementById('gameOverArea').classList.add('hidden');
+            document.getElementById('feedback').textContent = '';
+            updateHearts();
+            generateProblem();
+        }
+
+        function viewHistory() {
+            if (currentUser) {
+                const users = loadUsers();
+                const history = users[currentUser].history;
+                const list = document.getElementById('historyList');
+                list.innerHTML = history.length ? '' : 'No games played yet.';
+                history.reverse().forEach(entry => {
+                    const li = document.createElement('li');
+                    li.textContent = `Score: ${entry.score} (${entry.date})`;
+                    list.appendChild(li);
+                });
+                document.getElementById('history').classList.remove('hidden');
+            }
+        }
+
+        function hideHistory() { document.getElementById('history').classList.add('hidden'); }
+        function saveProgress() { if (currentUser) { const users = loadUsers(); users[currentUser].highScore = Math.max(highScore, score); saveUsers(users); } }
+    </script>
+</body>
+</html>
